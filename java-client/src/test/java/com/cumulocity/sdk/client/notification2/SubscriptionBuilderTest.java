@@ -4,6 +4,9 @@ import com.cumulocity.sdk.client.notification2.exception.Notifications2FieldInva
 import com.cumulocity.sdk.client.notification2.exception.Notifications2FieldRequiredException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 
@@ -59,29 +62,38 @@ public class SubscriptionBuilderTest {
         assertTrue(s.isTenantSubscription());
     }
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " ", "\t\t "})
+    public void testBlankTenantIdIsRejected(String tenantId) {
+        Notifications2FieldRequiredException e = Assertions.assertThrows(Notifications2FieldRequiredException.class,
+                () -> Subscription.Builder.get().withTenantId(tenantId));
+        assertEquals("tenantId", e.getField());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"asd!!!333", "%$^$%^$"})
+    public void testInvalidTenantIdIsRejected(String tenantId) {
+        Notifications2FieldInvalidException e = Assertions.assertThrows(Notifications2FieldInvalidException.class,
+                () -> Subscription.Builder.get().withTenantId(tenantId));
+        assertEquals("tenantId", e.getField());
+        assertThat(e).hasMessageContaining("letters, digits, hyphens and underscores");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"t12345", "tenant-1", "tenant_underscore"})
+    public void testValidTenantIdIsAccepted(String tenantId) {
+        Subscription s = Subscription.Builder.get().withTenantId(tenantId)
+                .withTenantContextTargetApis(TenantContextTargetApi.ALARMS).withId("name", "subscriber").build();
+        assertEquals(tenantId, s.getTenantId());
+    }
+
     @Test
     public void testTenantId() {
         Notifications2FieldRequiredException e = Assertions.assertThrows(Notifications2FieldRequiredException.class,
                 () -> Subscription.Builder.get().withTenantContextTargetApis(TenantContextTargetApi.ALARMS).withId("name", "subscriber").build());
         assertEquals("tenantId", e.getField());
 
-        // blank
-        String[] samples = {"", null, " ", "\t\t "};
-        for (String tenantId : samples) {
-            e = Assertions.assertThrows(Notifications2FieldRequiredException.class,
-                    () -> Subscription.Builder.get().withTenantId(tenantId));
-            assertEquals("tenantId", e.getField());
-        }
-
-        // invalid
-        samples = new String[] {"asd!!!333", "%$^$%^$"};
-        for (String tenantId : samples) {
-            Notifications2FieldInvalidException e2 = Assertions.assertThrows(Notifications2FieldInvalidException.class,
-                    () -> Subscription.Builder.get().withTenantId(tenantId));
-            assertEquals("tenantId", e2.getField());
-        }
-
-        // valid
         Subscription s = Subscription.Builder.get().withTenantContextTargetApis(TenantContextTargetApi.ALARMS).withId("name", "subscriber")
                 .withTenantId("tenant1").build();
         assertEquals("name", s.getId().getName());

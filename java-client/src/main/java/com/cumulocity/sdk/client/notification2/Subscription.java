@@ -231,9 +231,9 @@ public class Subscription {
             if (StringUtils.isBlank(tenantId)) {
                 throw new Notifications2FieldRequiredException("tenantId");
             }
-            String validTenantId = tenantId.replaceAll("[^a-zA-Z\\d-]", "");
+            String validTenantId = tenantId.replaceAll("[^a-zA-Z\\d_-]", "");
             if (!validTenantId.equals(tenantId)) {
-                throw new Notifications2FieldInvalidException("tenantId", tenantId);
+                throw new Notifications2FieldInvalidException("tenantId", tenantId, "letters, digits, hyphens and underscores");
             }
             this.tenantId = tenantId;
             return this;
