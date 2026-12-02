@@ -1,6 +1,8 @@
 package com.cumulocity.rest.representation.user;
 
 import com.cumulocity.model.DateTimeConverter;
+import com.cumulocity.model.IDTypeConverter;
+import com.cumulocity.model.idtype.GId;
 import com.cumulocity.rest.representation.AbstractExtensibleRepresentation;
 import org.joda.time.DateTime;
 import org.svenson.JSONProperty;
@@ -40,6 +42,8 @@ public class CurrentUserRepresentation extends AbstractExtensibleRepresentation 
     private String email;
 
     private List<RoleRepresentation> effectiveRoles;
+
+    private GId deviceManagedObjectId;
 
     @JSONProperty(ignoreIfNull = true)
     public String getId() {
@@ -112,6 +116,20 @@ public class CurrentUserRepresentation extends AbstractExtensibleRepresentation 
 
     public void setEffectiveRoles(List<RoleRepresentation> effectiveRoles) {
         this.effectiveRoles = effectiveRoles;
+    }
+
+    /**
+     * Managed object of a device user, linked by the platform when it onboards the device.
+     * The platform ignores it on updates.
+     */
+    @JSONConverter(type = IDTypeConverter.class)
+    @JSONProperty(ignoreIfNull = true)
+    public GId getDeviceManagedObjectId() {
+        return deviceManagedObjectId;
+    }
+
+    public void setDeviceManagedObjectId(GId deviceManagedObjectId) {
+        this.deviceManagedObjectId = deviceManagedObjectId;
     }
 
     @JSONProperty(ignoreIfNull = true)
