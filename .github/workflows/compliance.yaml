@@ -88,7 +88,7 @@ jobs:
         id: third_party_release_sbom
         if: ${{ inputs.is-release }}
         with:
-          publish-cloud-release: true
+          publish-cloud-release: false
       
       - uses: Cumulocity-IoT/c8y-component-base/.github/actions/compliance/export@compliance-v3
         name: Review Compliance Export  
