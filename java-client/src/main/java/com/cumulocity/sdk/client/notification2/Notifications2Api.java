@@ -16,6 +16,9 @@ public interface Notifications2Api {
      *
      * @param subscription subscription definition
      * @param listener     notification listener
+     * @throws Notifications2SubscriptionAlreadyEstablishedException if a client for this subscription is already running,
+     *                                                               also when it was started by another instance of this API
+     *                                                               in the same process; the running client keeps its listener
      */
     void subscribe(Subscription subscription, NotificationListener listener);
 

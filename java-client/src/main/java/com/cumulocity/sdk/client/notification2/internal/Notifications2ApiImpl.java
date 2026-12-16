@@ -20,9 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 
 /**
@@ -30,7 +28,8 @@ import java.util.function.BiFunction;
  * <br/><br/>
  * There are two main components encapsulating notifications logic:
  * <ul>
- *     <li>this class - keeps internal subscriptions cache and creates necessary platform objects</li>
+ *     <li>this class - creates necessary platform objects and the client of each subscription</li>
+ *     <li>{@link WebSocketClientRegistry} - keeps the running clients of all instances of this class</li>
  *     <li>{@link WebSocketClient} - created for each subscription, responsible for establishing and maintaining websocket connection and tokens management</li>
  * </ul>
  */
@@ -38,21 +37,24 @@ import java.util.function.BiFunction;
 public class Notifications2ApiImpl implements Notifications2Api {
     public static final String CONTEXT_DEVICE = "mo";
     public static final String CONTEXT_TENANT = "tenant";
-    // created locally
-    private final Map<Subscription.ID, WebSocketClient> clientMap = new ConcurrentHashMap<>();
-
     // constructor args
     private final Notifications2Properties notifications2Properties;
     private final String tenantId;
     private final Platform platform;
+    private final WebSocketClientRegistry clients;
 
     @Setter(AccessLevel.PACKAGE) // for unit tests
     private BiFunction<Subscription, NotificationListener, WebSocketClient> clientFactoryFunction;
 
     public Notifications2ApiImpl(Notifications2Properties notifications2Properties, String tenantId, Platform platform) {
+        this(notifications2Properties, tenantId, platform, WebSocketClientRegistry.shared());
+    }
+
+    Notifications2ApiImpl(Notifications2Properties notifications2Properties, String tenantId, Platform platform, WebSocketClientRegistry clients) {
         this.notifications2Properties = notifications2Properties;
         this.tenantId = tenantId;
         this.platform = platform;
+        this.clients = clients;
         clientFactoryFunction = this::createClient;
         if (this.notifications2Properties.isDisabled()) {
             log.info("C8Y.notifications2.websocketUrl is empty - Notifications 2.0 will be disabled");
@@ -78,7 +80,11 @@ public class Notifications2ApiImpl implements Notifications2Api {
 
         log.trace("Creating new WebSocketClient");
         WebSocketClient client = clientFactoryFunction.apply(subscription, listener);
-        clientMap.put(subscription.getId(), client);
+        WebSocketClient replaced = clients.put(notifications2Properties.getWebsocketUrl(), tenantId, subscription.getId(), client);
+        if (replaced != null) {
+            log.debug("Stopping the websocket client replaced for {}", subscription.getId());
+            replaced.stop(false);
+        }
         client.start();
     }
 
@@ -86,16 +92,13 @@ public class Notifications2ApiImpl implements Notifications2Api {
     public void disconnect(Subscription.ID subscriptionId, boolean unsubscribe) {
         log.trace("Unsubscribing {}", subscriptionId);
         ensureNotifications2Enabled();
-        WebSocketClient client = clientMap.get(subscriptionId);
-        if (client != null) {
-            try {
-                log.trace("Stopping websocket client");
-                client.stop(unsubscribe);
-            } finally {
-                clientMap.remove(subscriptionId);
-                log.trace("Websocket client removed");
-            }
+        WebSocketClient client = clients.remove(notifications2Properties.getWebsocketUrl(), tenantId, subscriptionId);
+        if (client == null) {
+            log.info("No websocket client found for {} - nothing to disconnect", subscriptionId);
+            return;
         }
+        log.trace("Stopping websocket client");
+        client.stop(unsubscribe);
     }
 
     @Override
@@ -117,10 +120,7 @@ public class Notifications2ApiImpl implements Notifications2Api {
     @Override
     public Optional<Object> getRawWebSocket(Subscription.ID subscriptionId) {
         ensureNotifications2Enabled();
-        if (clientMap.containsKey(subscriptionId)) {
-            return Optional.ofNullable(clientMap.get(subscriptionId).getRawWebSocket());
-        }
-        return Optional.empty();
+        return Optional.ofNullable(clients.get(notifications2Properties.getWebsocketUrl(), tenantId, subscriptionId)).map(WebSocketClient::getRawWebSocket);
     }
 
 
@@ -134,15 +134,8 @@ public class Notifications2ApiImpl implements Notifications2Api {
     }
 
     private boolean isClientAlreadyRunning(Subscription.ID subscriptionId) {
-        if (clientMap.containsKey(subscriptionId)) {
-            if (clientMap.get(subscriptionId).isRunning()) {
-                return true;
-            } else {
-                clientMap.remove(subscriptionId);
-                return false;
-            }
-        }
-        return false;
+        WebSocketClient client = clients.get(notifications2Properties.getWebsocketUrl(), tenantId, subscriptionId);
+        return client != null && client.isRunning();
     }
 
     private void ensureNotifications2Enabled() {

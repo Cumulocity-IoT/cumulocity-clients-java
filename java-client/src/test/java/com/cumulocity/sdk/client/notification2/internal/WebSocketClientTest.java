@@ -301,6 +301,25 @@ public class WebSocketClientTest {
     }
 
     @Test
+    public void shouldCloseConnectionWhenStoppedBeforeItOpened() {
+        client.start();
+        client.stop(false);
+
+        verify(connector).close(anyInt(), eq(MESSAGE_SHUTDOWN));
+    }
+
+    @Test
+    public void shouldCloseConnectionThatOpensAfterStop() {
+        client.start();
+        client.stop(false);
+        client.onWebsocketOpen();
+
+        verify(connector, times(2)).close(anyInt(), eq(MESSAGE_SHUTDOWN));
+        assertFalse(client.isRunning());
+        assertNull(client.getRawWebSocket());
+    }
+
+    @Test
     public void shouldCancelReconnectionWhenSchedulerIsCancelled() {
         client.start();
         client.stop(false);

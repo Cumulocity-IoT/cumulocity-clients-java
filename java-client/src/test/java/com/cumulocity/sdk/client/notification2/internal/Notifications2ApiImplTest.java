@@ -52,7 +52,7 @@ public class Notifications2ApiImplTest {
     }
 
     private void initApiWithMocks() {
-        api = new Notifications2ApiImpl(platform.getNotifications2(), "tenant1", platform);
+        api = new Notifications2ApiImpl(platform.getNotifications2(), "tenant1", platform, new WebSocketClientRegistry());
         api.setClientFactoryFunction((sub, lis) -> client);
     }
 
@@ -143,6 +143,151 @@ public class Notifications2ApiImplTest {
         verify(notificationSubscriptionApi, times(1)).subscribe(any());
         verify(pagedRep, times(1)).getSubscriptions();
         verify(client, times(1)).start();
+    }
+
+    @Test
+    public void testSubscriptionWhenClientIsRunningForAnotherApiInstanceSharingTheRegistry() {
+        // given
+        WebSocketClientRegistry sharedClients = new WebSocketClientRegistry();
+        Subscription subscription = tenantSubscription("tenant1");
+        apiSharing(sharedClients, "tenant1", client).subscribe(subscription, listener);
+        when(client.isRunning()).thenReturn(true);
+        WebSocketClient secondClient = mock(WebSocketClient.class);
+        Notifications2ApiImpl apiAfterScopeExpiry = apiSharing(sharedClients, "tenant1", secondClient);
+
+        // when
+        Assertions.assertThrows(Notifications2SubscriptionAlreadyEstablishedException.class,
+                () -> apiAfterScopeExpiry.subscribe(subscription, listener));
+
+        // then
+        verify(secondClient, never()).start();
+        verify(client, never()).stop(anyBoolean());
+    }
+
+    @Test
+    public void testDisconnectStopsClientStartedByAnotherApiInstanceSharingTheRegistry() {
+        // given
+        WebSocketClientRegistry sharedClients = new WebSocketClientRegistry();
+        Subscription subscription = tenantSubscription("tenant1");
+        apiSharing(sharedClients, "tenant1", client).subscribe(subscription, listener);
+
+        // when
+        apiSharing(sharedClients, "tenant1", mock(WebSocketClient.class)).disconnect(subscription.getId(), true);
+
+        // then
+        verify(client).stop(true);
+    }
+
+    @Test
+    public void testApiInstancesWithSeparateRegistriesDoNotShareClients() {
+        // given
+        Subscription subscription = tenantSubscription("tenant1");
+        api.subscribe(subscription, listener);
+        WebSocketClient secondClient = mock(WebSocketClient.class);
+        Notifications2ApiImpl separateApi = apiSharing(new WebSocketClientRegistry(), "tenant1", secondClient);
+
+        // when
+        separateApi.subscribe(subscription, listener);
+
+        // then
+        verify(secondClient).start();
+        verify(client, never()).stop(anyBoolean());
+    }
+
+    @Test
+    public void testSharedRegistryKeepsTenantsApart() {
+        // given
+        WebSocketClientRegistry sharedClients = new WebSocketClientRegistry();
+        WebSocketClient otherTenantClient = mock(WebSocketClient.class);
+        apiSharing(sharedClients, "tenant1", client).subscribe(tenantSubscription("tenant1"), listener);
+        when(client.isRunning()).thenReturn(true);
+        Notifications2ApiImpl otherTenantApi = apiSharing(sharedClients, "tenant2", otherTenantClient);
+
+        // when
+        otherTenantApi.subscribe(tenantSubscription("tenant2"), listener);
+        otherTenantApi.disconnect(tenantSubscription("tenant2").getId(), false);
+
+        // then
+        verify(otherTenantClient).start();
+        verify(otherTenantClient).stop(false);
+        verify(client, never()).stop(anyBoolean());
+    }
+
+    @Test
+    public void testSubscriptionStopsReplacedClientThatIsNotConnectedYet() {
+        // given
+        Subscription subscription = tenantSubscription("tenant1");
+        api.subscribe(subscription, listener);
+        when(client.isRunning()).thenReturn(false);
+        WebSocketClient secondClient = mock(WebSocketClient.class);
+        api.setClientFactoryFunction((sub, lis) -> secondClient);
+
+        // when
+        api.subscribe(subscription, listener);
+
+        // then
+        verify(client).stop(false);
+        verify(secondClient).start();
+
+        // when
+        api.disconnect(subscription.getId(), false);
+
+        // then
+        verify(secondClient).stop(false);
+        verify(client, times(1)).stop(anyBoolean());
+    }
+
+    @Test
+    public void testDisconnectWithoutClientDoesNothing() {
+        api.disconnect(new Subscription.ID("test", "mySubscriber"), true);
+
+        verify(client, never()).stop(anyBoolean());
+    }
+
+    @Test
+    public void testInstancesCreatedWithoutRegistryShareTheirClients() {
+        // given
+        Subscription subscription = tenantSubscription("tenant1");
+        Notifications2ApiImpl firstApi = new Notifications2ApiImpl(platform.getNotifications2(), "tenant1", platform);
+        firstApi.setClientFactoryFunction((sub, lis) -> client);
+        firstApi.subscribe(subscription, listener);
+
+        // when
+        new Notifications2ApiImpl(platform.getNotifications2(), "tenant1", platform).disconnect(subscription.getId(), true);
+
+        // then
+        verify(client).stop(true);
+    }
+
+    @Test
+    public void testClientsOfDifferentWebsocketUrlsAreKeptApart() {
+        // given
+        WebSocketClientRegistry sharedClients = new WebSocketClientRegistry();
+        Subscription subscription = tenantSubscription("tenant1");
+        apiSharing(sharedClients, "tenant1", client).subscribe(subscription, listener);
+        when(client.isRunning()).thenReturn(true);
+        WebSocketClient otherUrlClient = mock(WebSocketClient.class);
+        Notifications2ApiImpl otherUrlApi = new Notifications2ApiImpl(
+                new Notifications2Properties().withWebsocketUrl("ws://other-host"), "tenant1", platform, sharedClients);
+        otherUrlApi.setClientFactoryFunction((sub, lis) -> otherUrlClient);
+
+        // when
+        otherUrlApi.subscribe(subscription, listener);
+
+        // then
+        verify(otherUrlClient).start();
+        verify(client, never()).stop(anyBoolean());
+    }
+
+    private Notifications2ApiImpl apiSharing(WebSocketClientRegistry clients, String tenantId, WebSocketClient createdClient) {
+        Notifications2ApiImpl sharingApi = new Notifications2ApiImpl(platform.getNotifications2(), tenantId, platform, clients);
+        sharingApi.setClientFactoryFunction((sub, lis) -> createdClient);
+        return sharingApi;
+    }
+
+    private Subscription tenantSubscription(String tenantId) {
+        return Subscription.Builder.get().withId("test", "mySubscriber")
+                .withTenantContextTargetApis(TenantContextTargetApi.EVENTS).withTenantId(tenantId).build();
     }
 
     @Test

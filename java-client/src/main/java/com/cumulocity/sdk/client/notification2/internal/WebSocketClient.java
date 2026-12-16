@@ -51,6 +51,7 @@ public class WebSocketClient implements WebSocketConnectorListener {
     // created on the fly
     private volatile Token token;
     private volatile Object rawSocket;
+    private volatile boolean stopped;
 
     // handle for scheduled reconnect task
     ScheduledFuture<?> connectTaskHandle = null;
@@ -86,6 +87,7 @@ public class WebSocketClient implements WebSocketConnectorListener {
      */
     public void stop(boolean unsubscribe) {
         log.debug("{} {} Shutting down", subscriber, subscriptionName);
+        stopped = true;
 
         try {
             scheduler.shutdownNow();
@@ -100,22 +102,24 @@ public class WebSocketClient implements WebSocketConnectorListener {
             log.trace("{} {} Scheduler couldn't shut down in 5 seconds... forcing cleanup", subscriber, subscriptionName);
         }
 
-        if (rawSocket != null) {
-            try {
-                connector.close(NORMAL_CLOSURE_STATUS, MESSAGE_SHUTDOWN);
-                log.trace("{} {} Websocket closed", subscriber, subscriptionName);
-            } catch (Exception e) {
-                log.warn("{} {} Error closing websocket, details in TRACE logs", subscriber, subscriptionName);
-                log.trace(e.getMessage(), e);
-            } finally {
-                rawSocket = null;
-            }
-        }
+        closeConnection();
 
         if (isTokenPersistent && unsubscribe) {
             unsubscribeToken();
         }
         log.debug("{} {} Shutdown complete", subscriber, subscriptionName);
+    }
+
+    private void closeConnection() {
+        try {
+            connector.close(NORMAL_CLOSURE_STATUS, MESSAGE_SHUTDOWN);
+            log.trace("{} {} Websocket closed", subscriber, subscriptionName);
+        } catch (Exception e) {
+            log.warn("{} {} Error closing websocket, details in TRACE logs", subscriber, subscriptionName);
+            log.trace(e.getMessage(), e);
+        } finally {
+            rawSocket = null;
+        }
     }
 
     private void connect() {
@@ -187,6 +191,11 @@ public class WebSocketClient implements WebSocketConnectorListener {
 
     @Override
     public void onWebsocketOpen() {
+        if (stopped) {
+            log.debug("{} {} Connection opened after the client was stopped - closing it", subscriber, subscriptionName);
+            closeConnection();
+            return;
+        }
         rawSocket = connector.getRawSocket();
         log.debug("{} {} Successfully connected", subscriber, subscriptionName);
     }
