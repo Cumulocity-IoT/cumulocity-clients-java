@@ -24,13 +24,35 @@ jobs:
     with:
       is-release: true
 
-  Build-descriptor-update:
+  ReleaseLine:
     needs: [Compliance]
+    name: Resolve release line
+    runs-on:
+      - runs-on=${{ github.run_id }}
+      - runner=default
+    outputs:
+      line: ${{ steps.resolve.outputs.line }}
+    steps:
+      # YYYY.0.x belongs to the yearly line YYYY, any other version to CD.
+      - name: Resolve the release line from the version
+        id: resolve
+        env:
+          VERSION: ${{ needs.Compliance.outputs.version }}
+        run: |
+          case "$VERSION" in
+            20[0-9][0-9].0.*) line=${VERSION%%.*} ;;
+            *) line=CD ;;
+          esac
+          echo "Version $VERSION: line=$line"
+          echo "line=$line" >> "$GITHUB_OUTPUT"
+
+  Build-descriptor-update:
+    needs: [Compliance, ReleaseLine]
     name: Publish Version
     uses: ./.github/workflows/update-build-descriptor.yaml
     with:
       release-version: ${{ needs.Compliance.outputs.version }}
-      release-line: CD
+      release-line: ${{ needs.ReleaseLine.outputs.line }}
     secrets: inherit
 
   Notify-Via-Google-Chat:

@@ -190,9 +190,9 @@ flowchart TD
    **That descriptor commit is the end of the internal release** and the input to the staging pipeline.
 3. `Notify-Via-Google-Chat` posts to Google Chat when an earlier job failed.
 
-The release line is hard-coded in `postmerge.yaml` on each branch: `CD` on `develop`, the year on
-`release/y<year>` (`2026` on `release/y2026`, `2025` on `release/y2025`). The workflow can also be
-started manually (`workflow_dispatch`); it then releases whatever version the checked-out branch has.
+The `ReleaseLine` job in `postmerge.yaml` derives the release line from the version: `<year>` for
+`<year>.0.<patch>`, otherwise `CD`. The workflow can also be started manually (`workflow_dispatch`);
+it then releases whatever version the checked-out branch has.
 
 [`Update Jira Fix Versions`](workflows/update-jira-fix-versions.yaml) runs on the same tag, independent
 of `Postmerge`. It collects the Jira tickets from the commits between the previous and the current
